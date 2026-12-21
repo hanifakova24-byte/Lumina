@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lumina — منظّم الوقت</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 18px;
+    }
+    .app {
+      width: 100%;
+      max-width: 440px;
+      background: #1e293b;
+      border-radius: 20px;
+      padding: 22px 18px;
+      box-shadow: 0 18px 40px rgba(0,0,0,0.35);
+      height: fit-content;
+    }
+    h1 { margin: 0; font-size: 26px; color: #4ade80; text-align: center; }
+    .sub { margin: 4px 0 18px; text-align: center; color: #cbd5e1; font-size: 13px; }
+    .box {
+      background: #0f172a;
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 16px;
+      border: 1px solid #334155;
+    }
+    select, input {
+      width: 100%;
+      padding: 11px 12px;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #f8fafc;
+      font-size: 15px;
+    }
+    .timer {
+      font-size: 50px;
+      font-weight: 800;
+      text-align: center;
+      margin: 12px 0;
+      letter-spacing: 2px;
+    }
+    .row { display: flex; gap: 8px; }
+    button {
+      border: none;
+      border-radius: 10px;
+      padding: 11px 14px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-main { flex: 1; background: #22c55e; color: #052e16; }
+    .btn-sec { background: #334155; color: #f8fafc; }
+    .stats {
+      margin-top: 12px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      color: #cbd5e1;
+    }
+    .task-form { display: flex; gap: 8px; margin-bottom: 10px; }
+    .task-form input { flex: 1; }
+    .task-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+    .task {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #1e293b;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #334155;
+    }
+    .task-left { display: flex; align-items: center; gap: 8px; flex: 1; }
+    .task.done span { text-decoration: line-through; color: #94a3b8; }
+    .del { background: #ef4444; color: #fff; padding: 6px 10px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>Lumina</h1>
+    <p class="sub">منظّم الوقت والمهام اليومية</p>
+
+    <div class="box">
+      <select id="subject">
+        <option value="العلوم الطبيعية">العلوم الطبيعية</option>
+        <option value="الفيزياء">الفيزياء</option>
+        <option value="الرياضيات">الرياضيات</option>
+        <option value="الأدب العربي">الأدب العربي</option>
+        <option value="الفرنسية">الفرنسية</option>
+        <option value="الإنجليزية">الإنجليزية</option>
+        <option value="التاريخ والجغرافيا">التاريخ والجغرافيا</option>
+      </select>
+
+      <div class="timer" id="timer">25:00</div>
+
+      <div class="row">
+        <button class="btn-main" id="toggleBtn" onclick="toggleTimer()">ابدأ</button>
+        <button class="btn-sec" onclick="resetTimer()">إعادة</button>
+      </div>
+
+      <div class="stats">
+        <span>جلسات اليوم: <strong id="sessions">0</strong></span>
+        <span>المهام المنجزة: <strong id="doneCount">0</strong></span>
+      </div>
+    </div>
+
+    <div class="box">
+      <div class="task-form">
+        <input id="taskInput" type="text" placeholder="أضف مهمة (مثال: حل تمرين رياضيات)">
+        <button class="btn-main" onclick="addTask()">إضافة</button>
+      </div>
+      <ul class="task-list" id="taskList"></ul>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULT_SECONDS = 25 * 60;
+    let remaining = DEFAULT_SECONDS;
+    let interval = null;
+
+    const timerEl = document.getElementById('timer');
+    const toggleBtn = document.getElementById('toggleBtn');
+    const sessionsEl = document.getElementById('sessions');
+    const subjectEl = document.getElementById('subject');
+    const taskInput = document.getElementById('taskInput');
+    const taskList = document.getElementById('taskList');
+    const doneCountEl = document.getElementById('doneCount');
+
+    let sessions = Number(localStorage.getItem('lumina_sessions') || 0);
+    sessionsEl.textContent = sessions;
+
+    const savedSubject = localStorage.getItem('lumina_subject');
+    if (savedSubject) subjectEl.value = savedSubject;
+    subjectEl.addEventListener('change', () => localStorage.setItem('lumina_subject', subjectEl.value));
+
+    let tasks = JSON.parse(localStorage.getItem('lumina_tasks') || '[]');
+
+    function saveTasks() {
+      localStorage.setItem('lumina_tasks', JSON.stringify(tasks));
+      renderTasks();
+    }
+
+    function addTask() {
+      const text = taskInput.value.trim();
+      if (!text) return;
+      tasks.push({ text, done: false });
+      taskInput.value = '';
+      saveTasks();
+    }
+
+    function toggleTask(index) {
+      tasks[index].done = !tasks[index].done;
+      saveTasks();
+    }
+
+    function deleteTask(index) {
+      tasks.splice(index, 1);
+      saveTasks();
+    }
+
+    function renderTasks() {
+      taskList.innerHTML = '';
+      let done = 0;
+      tasks.forEach((task, i) => {
+        if (task.done) done++;
+        const li = document.createElement('li');
+        li.className = `task ${task.done ? 'done' : ''}`;
+        li.innerHTML = `
+          <div class="task-left">
+            <input type="checkbox" ${task.done ? 'checked' : ''} onchange="toggleTask(${i})">
+            <span>${task.text}</span>
+          </div>
+          <button class="del" onclick="deleteTask(${i})">حذف</button>
+        `;
+        taskList.appendChild(li);
+      });
+      doneCountEl.textContent = `${done}/${tasks.length}`;
+    }
+
+    function renderTimer() {
+      const m = String(Math.floor(remaining / 60)).padStart(2, '0');
+      const s = String(remaining % 60).padStart(2, '0');
+      timerEl.textContent = `${m}:${s}`;
+    }
+
+    function toggleTimer() {
+      if (interval) {
+        clearInterval(interval);
+        interval = null;
+        toggleBtn.textContent = 'استئناف';
+        return;
+      }
+      toggleBtn.textContent = 'إيقاف';
+      interval = setInterval(() => {
+        remaining--;
+        if (remaining <= 0) {
+          clearInterval(interval);
+          interval = null;
+          sessions++;
+          localStorage.setItem('lumina_sessions', sessions);
+          sessionsEl.textContent = sessions;
+          remaining = DEFAULT_SECONDS;
+          toggleBtn.textContent = 'ابدأ';
+          alert(`أحسنت! أنهيت جلسة في ${subjectEl.value}.`);
+        }
+        renderTimer();
+      }, 1000);
+    }
+
+    function resetTimer() {
+      clearInterval(interval);
+      interval = null;
+      remaining = DEFAULT_SECONDS;
+      toggleBtn.textContent = 'ابدأ';
+      renderTimer();
+    }
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js');
+    }
+    renderTimer();
+    renderTasks();
+  </script>
+</body>
+</html>
